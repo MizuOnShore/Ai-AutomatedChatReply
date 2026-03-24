@@ -1,0 +1,227 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ChannelType {
+  messenger
+  instagram
+  website_chat
+}
+
+enum ConversationStatus {
+  open
+  auto_replied
+  pending_review
+  escalated
+  closed
+}
+
+enum SenderType {
+  customer
+  ai
+  human_agent
+  system
+}
+
+enum InquiryIntent {
+  product_availability
+  pricing
+  store_location
+  order_issue
+  complaint
+  refund_request
+  greeting
+  unknown
+}
+
+enum ConversationPriority {
+  low
+  medium
+  high
+  urgent
+}
+
+enum DecisionType {
+  auto_reply
+  delayed_after_hours
+  pending_review
+  escalated
+  human_approved
+  human_edited
+  manual_status_update
+}
+
+enum AnalyticsEventType {
+  inquiry_received
+  intent_classified
+  kb_retrieved
+  ai_reply_generated
+  automation_decision
+  reply_approved
+  reply_edited
+  conversation_escalated
+  status_updated
+}
+
+model Business {
+  id                   String               @id @default(cuid())
+  name                 String
+  timezone             String
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  channelIntegrations  ChannelIntegration[]
+  conversations        Conversation[]
+  knowledgeBaseEntries KnowledgeBaseEntry[]
+  settings             SystemSetting?
+  analyticsEvents      AnalyticsEvent[]
+
+  @@index([createdAt])
+}
+
+model ChannelIntegration {
+  id          String      @id @default(cuid())
+  businessId  String
+  channelType ChannelType
+  isActive    Boolean     @default(true)
+  configJson  Json?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  business    Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, channelType])
+}
+
+model Conversation {
+  id                  String                  @id @default(cuid())
+  businessId          String
+  channelType         ChannelType
+  customerName        String?
+  customerIdentifier  String
+  status              ConversationStatus      @default(open)
+  lastIntent          InquiryIntent           @default(unknown)
+  priority            ConversationPriority    @default(medium)
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+  business            Business                @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  messages            Message[]
+  classifications     InquiryClassification[]
+  automationDecisions AutomationDecision[]
+  analyticsEvents     AnalyticsEvent[]
+  aiGenerationLogs    AiGenerationLog[]
+
+  @@index([businessId, status, updatedAt])
+  @@index([businessId, customerIdentifier, channelType])
+  @@index([lastIntent])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  senderType     SenderType
+  content        String
+  isDraft        Boolean      @default(false)
+  rawPayloadJson Json?
+  metadataJson   Json?
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([senderType])
+}
+
+model InquiryClassification {
+  id             String        @id @default(cuid())
+  conversationId String
+  intent         InquiryIntent
+  confidence     Float
+  reasoning      String
+  createdAt      DateTime      @default(now())
+  conversation   Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([intent])
+}
+
+model KnowledgeBaseEntry {
+  id         String        @id @default(cuid())
+  businessId String
+  question   String
+  answer     String
+  category   InquiryIntent
+  tags       String[]
+  isActive   Boolean       @default(true)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  business   Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, category, isActive])
+}
+
+model AutomationDecision {
+  id               String       @id @default(cuid())
+  conversationId   String
+  decisionType     DecisionType
+  aiConfidence     Float
+  wasAutoSent      Boolean      @default(false)
+  ruleMatched      String
+  notes            String?
+  processingTimeMs Int?
+  createdAt        DateTime     @default(now())
+  conversation     Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([decisionType])
+}
+
+model SystemSetting {
+  id                  String   @id @default(cuid())
+  businessId          String   @unique
+  autoReplyEnabled    Boolean  @default(true)
+  confidenceThreshold Float    @default(0.7)
+  businessHoursStart  String
+  businessHoursEnd    String
+  timezone            String
+  aiProvider          String
+  escalationRules     Json?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  business            Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+}
+
+model AnalyticsEvent {
+  id             String             @id @default(cuid())
+  businessId     String
+  conversationId String?
+  eventType      AnalyticsEventType
+  eventValue     Float?
+  metadataJson   Json?
+  createdAt      DateTime           @default(now())
+  business       Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  conversation   Conversation?      @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, eventType, createdAt])
+  @@index([conversationId])
+}
+
+model AiGenerationLog {
+  id             String       @id @default(cuid())
+  conversationId String
+  provider       String
+  model          String?
+  prompt         String
+  rawResponse    String?
+  cleanedReply   String?
+  latencyMs      Int?
+  wasFallback    Boolean      @default(false)
+  success        Boolean      @default(true)
+  errorMessage   String?
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
